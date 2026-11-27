@@ -1,0 +1,19 @@
+meta {
+  name: 08 - Listar eventos (o token da todo-api vale aqui)
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{eventosUrl}}/events
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{funcionarioToken}}
+}
+
+assert {
+  res.status: eq 200
+}

@@ -1,0 +1,32 @@
+meta {
+  name: 09 - Criar evento de agenda (gerente) -> Telegram
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{eventosUrl}}/events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{gerenteToken}}
+}
+
+body:json {
+  {
+    "title": "Reunião geral",
+    "event_date": "2026-12-05T14:00:00-03:00",
+    "location": "Sala 2",
+    "description": "Alinhamento de fim de ano"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  bru.setVar("eventId", res.body.id);
+}

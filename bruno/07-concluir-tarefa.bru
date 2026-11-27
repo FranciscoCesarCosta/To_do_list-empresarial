@@ -1,0 +1,25 @@
+meta {
+  name: 07 - Concluir tarefa (funcionario) -> publica no RabbitMQ
+  type: http
+  seq: 7
+}
+
+patch {
+  url: {{todoUrl}}/tasks/{{taskId}}/completed
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{funcionarioToken}}
+}
+
+body:json {
+  {
+    "completed": true
+  }
+}
+
+assert {
+  res.status: eq 200
+}

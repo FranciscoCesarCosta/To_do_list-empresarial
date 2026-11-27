@@ -1,21 +1,16 @@
-# Sobe apenas o Keycloak (provedor OpenID Connect) em modo de desenvolvimento.
-# A senha do admin vem do arquivo .env (variável KEYCLOAK_ADMIN_PASSWORD).
+# Sobe o RabbitMQ para desenvolvimento LOCAL.
+# Em produção (deploy) use um RabbitMQ gerenciado, por exemplo o plano grátis do CloudAMQP,
+# e coloque a URL dele na variável RABBITMQ_URL das duas APIs.
+#
+# Painel web: http://localhost:15672  (usuário/senha: guest/guest, só funciona em localhost)
 services:
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.0
-    # --import-realm: importa os arquivos .json da pasta ./keycloak na inicialização.
-    # Só importa realms que AINDA NÃO existem; nunca sobrescreve um realm já criado.
-    command: start-dev --import-realm
+  rabbitmq:
+    image: rabbitmq:3-management
     ports:
-      - "8080:8080"
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Defina KEYCLOAK_ADMIN_PASSWORD no arquivo .env}
+      - "5672:5672"    # porta usada pelas APIs (protocolo AMQP)
+      - "15672:15672"  # painel de administração
     volumes:
-      # Mantém realm, clientes e usuários mesmo se o container for recriado
-      - keycloak_data:/opt/keycloak/data
-      # Realm "empresa" pronto (roles + client), sem usuários nem senhas
-      - ./keycloak:/opt/keycloak/data/import:ro
+      - rabbitmq_data:/var/lib/rabbitmq
 
 volumes:
-  keycloak_data:
+  rabbitmq_data:

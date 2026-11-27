@@ -1,0 +1,15 @@
+meta {
+  name: 01 - Health todo-api
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{todoUrl}}/health
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}

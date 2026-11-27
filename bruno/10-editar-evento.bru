@@ -1,0 +1,27 @@
+meta {
+  name: 10 - Editar evento (gerente) -> Telegram
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{eventosUrl}}/events/{{eventId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{gerenteToken}}
+}
+
+body:json {
+  {
+    "title": "Reunião geral (novo horário)",
+    "event_date": "2026-12-05T16:00:00-03:00",
+    "location": "Sala 2"
+  }
+}
+
+assert {
+  res.status: eq 200
+}

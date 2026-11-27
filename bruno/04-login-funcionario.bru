@@ -1,0 +1,26 @@
+meta {
+  name: 04 - Login funcionario (JWT)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{todoUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "{{funcionarioUser}}",
+    "password": "{{funcionarioPassword}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+script:post-response {
+  bru.setVar("funcionarioToken", res.body.token);
+}

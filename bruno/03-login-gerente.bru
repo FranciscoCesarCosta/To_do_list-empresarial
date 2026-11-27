@@ -1,0 +1,27 @@
+meta {
+  name: 03 - Login gerente (JWT)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{todoUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "{{gerenteUser}}",
+    "password": "{{gerentePassword}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+script:post-response {
+  // Guarda o token para as próximas requisições usarem {{gerenteToken}}
+  bru.setVar("gerenteToken", res.body.token);
+}

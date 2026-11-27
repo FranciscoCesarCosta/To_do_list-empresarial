@@ -1,0 +1,25 @@
+meta {
+  name: 11 - Funcionario tenta criar evento (403)
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{eventosUrl}}/events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{funcionarioToken}}
+}
+
+body:json {
+  {
+    "title": "Não deveria criar"
+  }
+}
+
+assert {
+  res.status: eq 403
+}

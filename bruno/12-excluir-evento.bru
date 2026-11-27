@@ -1,0 +1,19 @@
+meta {
+  name: 12 - Excluir evento (gerente) -> Telegram
+  type: http
+  seq: 12
+}
+
+delete {
+  url: {{eventosUrl}}/events/{{eventId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{gerenteToken}}
+}
+
+assert {
+  res.status: eq 204
+}
