@@ -11,7 +11,6 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "db:init": "node --env-file-if-exists=.env src/init-db.js",
-    "telegram:chat-id": "node --env-file-if-exists=.env src/telegram-chat-id.js",
     "test": "node --test"
   },
   "dependencies": {

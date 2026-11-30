@@ -1,4 +1,4 @@
-// Cria a tabela "events" no banco de DATABASE_URL. Uso: npm run db:init
+// Cria as tabelas "events" e "telegram_subscribers" no banco de DATABASE_URL. Uso: npm run db:init
 import { readFileSync } from 'node:fs';
 import { createDb } from './db.js';
 
@@ -12,7 +12,7 @@ const db = createDb();
 
 try {
   await db.query(sql);
-  console.log('Tabela "events" pronta no banco.');
+  console.log('Tabelas "events" e "telegram_subscribers" prontas no banco.');
 } catch (err) {
   console.error('Falha ao criar a tabela:', err.message);
   process.exitCode = 1;

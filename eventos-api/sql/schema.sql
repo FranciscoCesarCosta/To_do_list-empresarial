@@ -25,3 +25,13 @@ CREATE INDEX IF NOT EXISTS idx_events_type ON events (type);
 
 -- Mesmo motivo da todo-api: bloqueia a API REST automática do Supabase.
 ALTER TABLE events ENABLE ROW LEVEL SECURITY;
+
+-- Quem recebe os avisos do Telegram. Qualquer pessoa (ou grupo) que mandar /start
+-- para o bot entra aqui; quem mandar /sair, ou bloquear o bot, sai.
+CREATE TABLE IF NOT EXISTS telegram_subscribers (
+  chat_id       BIGINT      PRIMARY KEY,  -- id da conversa no Telegram (de grupo é negativo)
+  name          TEXT,                     -- nome da pessoa ou título do grupo (só para consulta)
+  subscribed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE telegram_subscribers ENABLE ROW LEVEL SECURITY;

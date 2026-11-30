@@ -1,7 +1,7 @@
 import { createApp } from './app.js';
 import { createDb } from './db.js';
 import { createConsumer } from './consumer.js';
-import { createTelegramNotifier } from './telegram.js';
+import { createTelegramBot } from './telegram.js';
 import { handleTaskMessage } from './task-messages.js';
 
 for (const name of ['DATABASE_URL', 'JWT_SECRET', 'RABBITMQ_URL']) {
@@ -21,13 +21,17 @@ try {
   process.exit(1);
 }
 
-const notifier = createTelegramNotifier({
+// O "notifier" é o bot do Telegram: envia avisos para todos que mandaram /start.
+const notifier = createTelegramBot({
   token: process.env.TELEGRAM_BOT_TOKEN,
-  chatId: process.env.TELEGRAM_CHAT_ID,
+  db,
+  subscribeCode: process.env.TELEGRAM_SUBSCRIBE_CODE || '',
   timezone: process.env.TIMEZONE || 'America/Fortaleza',
 });
-if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.TELEGRAM_CHAT_ID) {
-  console.warn('[telegram] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID não definidos: notificações só no log.');
+if (process.env.TELEGRAM_BOT_TOKEN) {
+  notifier.startPolling(); // sem await: fica rodando em paralelo, escutando /start e /sair
+} else {
+  console.warn('[telegram] TELEGRAM_BOT_TOKEN não definido: notificações só no log.');
 }
 
 // Cada mensagem que chega do RabbitMQ vira um evento no banco + aviso no Telegram.
@@ -49,6 +53,7 @@ const server = app.listen(port, () => console.log(`eventos-api rodando na porta 
 async function shutdown(signal) {
   console.log(`${signal} recebido. Encerrando...`);
   server.close();
+  notifier.stopPolling();
   await consumer.close();
   await db.end();
   process.exit(0);

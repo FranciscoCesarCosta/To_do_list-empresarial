@@ -5,7 +5,7 @@ O gerente atribui tarefas aos funcionários, como antes. Agora o projeto também
 
 - **Login próprio com JWT** (sai o Keycloak / OpenID Connect);
 - uma **segunda API, de lista de eventos**, integrada à de tarefas pelo **RabbitMQ**;
-- um **bot do Telegram** que avisa todos os funcionários quando a lista de eventos muda;
+- um **bot do Telegram** que avisa **todos que mandarem `/start` para ele** quando a lista de eventos muda;
 - um **frontend simples** (HTML + CSS + JavaScript, sem framework).
 
 ## Sumário
@@ -33,7 +33,7 @@ flowchart LR
     F -- eventos --> E[eventos-api<br/>porta 3001]
     T -- publica tarefa.* --> R[(RabbitMQ<br/>exchange 'todo')]
     R -- fila 'eventos-api.tarefas' --> E
-    E -- sendMessage --> TG[Bot do Telegram<br/>grupo dos funcionários]
+    E -- sendMessage --> TG[Bot do Telegram<br/>todos os inscritos]
     T --- DB[(Supabase<br/>PostgreSQL)]
     E --- DB
 ```
@@ -43,7 +43,7 @@ Exemplo de fluxo: **o gerente cria uma tarefa**.
 1. O frontend chama `POST /tasks` na **todo-api** com o token JWT.
 2. A todo-api grava a tarefa no Supabase e **publica** a mensagem `tarefa.criada` no RabbitMQ.
 3. A **eventos-api** consome a mensagem da fila e grava um evento do tipo `tarefa`.
-4. A eventos-api manda no grupo do Telegram: `📝 Nova tarefa para funcionario1: Relatório mensal`.
+4. A eventos-api manda para todos os inscritos no bot do Telegram: `📝 Nova tarefa para funcionario1: Relatório mensal`.
 
 O gerente também cadastra **eventos de agenda** (reunião, treinamento...) direto na eventos-api.
 Criar, editar ou cancelar um evento de agenda também gera aviso no Telegram.
@@ -80,8 +80,7 @@ O projeto tem **3 partes independentes**, e cada integrante pode ficar responsá
 │   │   ├── events.js           # rotas /events (CRUD da agenda)
 │   │   ├── consumer.js         # escuta a fila do RabbitMQ (ack/nack, reconexão)
 │   │   ├── task-messages.js    # transforma cada mensagem em evento (idempotente)
-│   │   ├── telegram.js         # monta e envia as notificações
-│   │   └── telegram-chat-id.js # npm run telegram:chat-id
+│   │   └── telegram.js         # bot: inscrição (/start, /sair) e envio dos avisos
 │   ├── sql/schema.sql
 │   └── test/api.test.js
 │
@@ -158,17 +157,29 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
 ## 5. Configurando o bot do Telegram
 
-1. No Telegram, fale com o **@BotFather** → `/newbot` → escolha nome e username. Ele devolve o **token**.
-2. Coloque o token em `TELEGRAM_BOT_TOKEN` no `.env` da **eventos-api**.
-3. Crie um **grupo** com os funcionários e **adicione o bot** nele.
-4. No grupo, mande `/start@UsernameDoSeuBot`.
-5. Rode `npm run telegram:chat-id` na eventos-api. Copie o id do grupo (começa com `-`) para `TELEGRAM_CHAT_ID`.
-6. Reinicie a eventos-api.
+1. No Telegram, fale com o **@BotFather**, mande `/newbot` e escolha nome e username. Ele devolve o **token**.
+2. Coloque o token em `TELEGRAM_BOT_TOKEN` no `.env` da **eventos-api** e reinicie a API.
+3. Pronto. **Qualquer pessoa** que abrir o bot e mandar **`/start`** passa a receber os avisos.
+   Para parar, basta mandar **`/sair`**. Também funciona em grupo: adicione o bot e mande `/start@UsernameDoBot`.
 
-Sem essas duas variáveis a API funciona normalmente, e as notificações só aparecem no log (útil para testar).
+Como funciona por dentro:
 
+- Quem manda `/start` é salvo na tabela `telegram_subscribers` (só o id e o nome do chat).
+- Cada mudança na lista de eventos é enviada para **todos os inscritos**.
+- Se alguém bloquear o bot, ele percebe no próximo envio (erro 403) e tira a pessoa da lista sozinho.
+- Para receber os comandos, a API usa **long polling** (`getUpdates`): ela pergunta ao Telegram se chegou
+  mensagem nova. Por isso não precisa de URL pública nem webhook, e funciona igual local e no deploy.
+
+**Opcional: restringir quem pode se inscrever.** Preencha `TELEGRAM_SUBSCRIBE_CODE` (ex.: `empresa123`).
+Aí só entra quem mandar `/start empresa123`. Vazio = qualquer um entra.
+
+> O Telegram não deixa um bot puxar conversa com quem nunca falou com ele. Por isso cada pessoa precisa mandar `/start` uma vez.
+>
 > O token do bot dá controle total sobre ele: trate como senha. Ele só fica no `.env`
 > e nas variáveis de ambiente do deploy, nunca no código nem no Git.
+>
+> Rode **só uma** eventos-api por token: duas ao mesmo tempo (ex.: uma local e outra no deploy) disputam as
+> mensagens, e o log mostra `409 Conflict`.
 
 ## 6. Endpoints
 
@@ -238,13 +249,13 @@ e receber as mesmas mensagens, sem mudar nada na todo-api.
 
 ```bash
 cd todo-api && npm test      # 14 testes
-cd eventos-api && npm test   # 10 testes
+cd eventos-api && npm test   # 15 testes
 ```
 
 Os testes **não precisam** de Supabase, RabbitMQ nem Telegram:
 
 - o banco é um PostgreSQL em memória ([PGlite](https://pglite.dev/)) criado com o mesmo `sql/schema.sql`;
-- o publicador do RabbitMQ e o notificador do Telegram são substituídos por versões "falsas" que só
+- o publicador do RabbitMQ, o notificador e a própria API do Telegram são substituídos por versões "falsas" que só
   guardam o que seria enviado. Por isso `createApp` recebe as dependências como parâmetro.
 
 Para testar manualmente, use a coleção em `bruno/` (ambiente `local`; preencha as senhas nos *secrets*).
@@ -307,8 +318,8 @@ O que já está pronto para o deploy:
 - **Sem refresh token:** quando o token expira (`JWT_EXPIRES_IN`), é preciso logar de novo.
 - **Token no `localStorage`** fica acessível a scripts da página. Uma alternativa mais segura é cookie `HttpOnly`.
 - **Sem limite de tentativas de login** (*rate limit*): vale adicionar antes de produção real.
-- Notificação vai para **um grupo**. Para avisos individuais, cada funcionário teria que iniciar conversa com
-  o bot, e precisaríamos guardar o `chat_id` de cada um.
+- Sem o código de inscrição, **qualquer pessoa** que encontrar o bot recebe os avisos (títulos de tarefas e eventos).
+  Para uso real numa empresa, preencha `TELEGRAM_SUBSCRIBE_CODE` ou ligue os inscritos aos usuários do sistema.
 
 ## 12. Problemas comuns
 
@@ -319,6 +330,7 @@ O que já está pronto para o deploy:
 | `[rabbitmq] falha ao conectar (ECONNREFUSED)` | RabbitMQ não está rodando (`docker compose up -d`) ou `RABBITMQ_URL` errada |
 | Tarefa criada mas nenhum evento aparece | eventos-api desligada (a mensagem está esperando na fila: veja no painel do RabbitMQ) |
 | Erro de CORS no navegador | `CORS_ORIGIN` não inclui o endereço do frontend |
-| Telegram `HTTP 400 chat not found` | `TELEGRAM_CHAT_ID` errado ou o bot não está no grupo |
-| Telegram `HTTP 401` | `TELEGRAM_BOT_TOKEN` errado |
+| Ninguém recebe os avisos | ninguém mandou `/start` para o bot ainda, ou `TELEGRAM_BOT_TOKEN` está vazio |
+| Telegram `401 Unauthorized` no log | `TELEGRAM_BOT_TOKEN` errado |
+| Telegram `409 Conflict` no log | duas eventos-api rodando com o mesmo token |
 | `Não foi possível conectar ao banco` | `DATABASE_URL` errada; no Supabase use a URL do *Session pooler* |

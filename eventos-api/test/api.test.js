@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { SignJWT } from 'jose';
 import { createApp } from '../src/app.js';
 import { handleTaskMessage } from '../src/task-messages.js';
-import { createTelegramNotifier } from '../src/telegram.js';
+import { createTelegramBot } from '../src/telegram.js';
 
 // Sem Supabase, sem RabbitMQ e sem Telegram:
 //  - banco em memória (PGlite) com o mesmo sql/schema.sql;
@@ -150,7 +150,7 @@ test('evento de tarefa não pode ser editado (409)', async () => {
 });
 
 test('textos do Telegram', () => {
-  const { buildText } = createTelegramNotifier({ timezone: 'America/Fortaleza' });
+  const { buildText } = createTelegramBot({ db, timezone: 'America/Fortaleza' });
 
   assert.equal(
     buildText({ type: 'tarefa', action: 'tarefa.concluida', title: 'Planilha', assigned_to: 'funcionario1' }),
@@ -164,4 +164,89 @@ test('textos do Telegram', () => {
   assert.match(agenda, /^📅 Novo evento: Reunião/);
   assert.match(agenda, /05\/12\/2026.*14:00/); // 17h UTC = 14h em Fortaleza
   assert.match(agenda, /📍 Sala 2/);
+});
+
+// ---------- Bot do Telegram (inscrição por /start) ----------
+// "Telegram falso": guarda cada chamada e responde como a API real responderia.
+function fakeTelegram({ blockedChats = [] } = {}) {
+  const calls = [];
+  const fetchFn = async (url, options) => {
+    const method = url.split('/').pop();
+    const body = JSON.parse(options.body);
+    calls.push({ method, body });
+    const blocked = blockedChats.includes(String(body.chat_id));
+    const json = blocked
+      ? { ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }
+      : { ok: true, result: {} };
+    return { json: async () => json };
+  };
+  return { calls, fetchFn };
+}
+
+const startMessage = (chatId, text, extra = {}) => ({
+  update_id: 1,
+  message: { text, chat: { id: chatId, type: 'private', first_name: 'Teste', ...extra } },
+});
+
+async function subscriberIds() {
+  const { rows } = await db.query('SELECT chat_id FROM telegram_subscribers ORDER BY chat_id');
+  return rows.map((r) => String(r.chat_id));
+}
+
+test('bot: /start inscreve, /sair remove, e cada um recebe resposta', async () => {
+  await db.query('DELETE FROM telegram_subscribers');
+  const tg = fakeTelegram();
+  const bot = createTelegramBot({ token: 'fake', db, fetchFn: tg.fetchFn });
+
+  await bot.handleUpdate(startMessage(111, '/start'));
+  await bot.handleUpdate(startMessage(-222, '/start@MeuBot', { type: 'group', title: 'Equipe' }));
+  assert.deepEqual(await subscriberIds(), ['-222', '111']);
+
+  await bot.handleUpdate(startMessage(111, '/sair'));
+  assert.deepEqual(await subscriberIds(), ['-222']);
+
+  assert.equal(tg.calls.filter((c) => c.method === 'sendMessage').length, 3); // 2 boas-vindas + 1 despedida
+});
+
+test('bot: notify envia para TODOS os inscritos', async () => {
+  await db.query('DELETE FROM telegram_subscribers');
+  const tg = fakeTelegram();
+  const bot = createTelegramBot({ token: 'fake', db, fetchFn: tg.fetchFn });
+  await bot.handleUpdate(startMessage(1, '/start'));
+  await bot.handleUpdate(startMessage(2, '/start'));
+  tg.calls.length = 0;
+
+  await bot.notify({ type: 'agenda', title: 'Reunião' }, 'criado');
+
+  assert.deepEqual(tg.calls.map((c) => String(c.body.chat_id)).sort(), ['1', '2']);
+  assert.ok(tg.calls.every((c) => c.body.text.startsWith('📅 Novo evento: Reunião')));
+});
+
+test('bot: quem bloqueou o bot (403) sai da lista automaticamente', async () => {
+  await db.query('DELETE FROM telegram_subscribers');
+  const tg = fakeTelegram({ blockedChats: ['3'] });
+  const bot = createTelegramBot({ token: 'fake', db, fetchFn: tg.fetchFn });
+  await db.query("INSERT INTO telegram_subscribers (chat_id) VALUES (3), (4)");
+
+  await bot.notify({ type: 'agenda', title: 'X' }, 'criado');
+  assert.deepEqual(await subscriberIds(), ['4']);
+});
+
+test('bot: com código de inscrição, /start sem o código certo não inscreve', async () => {
+  await db.query('DELETE FROM telegram_subscribers');
+  const tg = fakeTelegram();
+  const bot = createTelegramBot({ token: 'fake', db, subscribeCode: 'empresa123', fetchFn: tg.fetchFn });
+
+  await bot.handleUpdate(startMessage(5, '/start'));
+  await bot.handleUpdate(startMessage(6, '/start errado'));
+  await bot.handleUpdate(startMessage(7, '/start empresa123'));
+
+  assert.deepEqual(await subscriberIds(), ['7']);
+});
+
+test('bot: sem token, notify só registra no log (não chama o Telegram)', async () => {
+  const tg = fakeTelegram();
+  const bot = createTelegramBot({ token: '', db, fetchFn: tg.fetchFn });
+  await bot.notify({ type: 'agenda', title: 'X' }, 'criado');
+  assert.equal(tg.calls.length, 0);
 });
